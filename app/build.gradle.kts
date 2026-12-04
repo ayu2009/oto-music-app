@@ -1,6 +1,6 @@
 plugins {
     id("com.android.application")
-    id("org.jetbrains.kotlin.android")
+    id("[invalid URL]")
 }
 
 val vectorIcons = mapOf(
@@ -109,14 +109,37 @@ media3Aliases.forEach { (name, xml) ->
 val mainFile = file("src/main/java/com/example/otomusic/MainActivity.kt")
 if (mainFile.exists()) {
     var ma = mainFile.readText()
-        .replace("return map.map {", "map.map {")
-        .replace("return@derivedStateOf map.map {", "map.map {")
+        .replace("return [invalid URL] {", "[invalid URL] {")
+        .replace("return@derivedStateOf [invalid URL] {", "[invalid URL] {")
         .replace("delay(500L)", "delay(120L)")
+        .replace(
+            "val totalListeningMinutes = mutableIntStateOf(prefs.getInt(\"total_listening_min\", 325))",
+            "val totalListeningMinutes = mutableIntStateOf(WrappedTracker.ensureInitializedAndCheckReset(prefs))"
+        )
     if (!ma.contains("import androidx.compose.runtime.getValue")) {
         ma = ma.replace(
             "import androidx.compose.runtime.*",
             "import androidx.compose.runtime.*\nimport androidx.compose.runtime.getValue"
         )
+    }
+    if (!ma.contains("OtoWrappedScreen")) {
+        ma = ma
+            .replace(
+                "\"about\" -> OtoAboutScreen(state = state)",
+                "\"about\" -> OtoAboutScreen(state = state)\n                    \"wrapped\" -> OtoWrappedScreen(state = state)"
+            )
+            .replace(
+                "\"about\" -> state.currentScreen.value = \"about\"",
+                "\"about\" -> state.currentScreen.value = \"about\"\n                        \"wrapped\" -> state.currentScreen.value = \"wrapped\""
+            )
+            .replace(
+                "Triple(\"about\", \"About\", Icons.Outlined.Info) to null",
+                "Triple(\"wrapped\", \"Oto Wrapped\", Icons.Default.Star) to null,\n            Triple(\"about\", \"About\", Icons.Outlined.Info) to null"
+            )
+            .replace(
+                "if (state.enabledHomeRows.contains(\"Showcase\")) {",
+                "item { OtoWrappedHomeBanner(state = state) }\n        if (state.enabledHomeRows.contains(\"Showcase\")) {"
+            )
     }
     mainFile.writeText(ma)
 }
@@ -138,8 +161,8 @@ android {
         applicationId = "com.example.otomusic"
         minSdk = 26
         targetSdk = 34
-        versionCode = 8
-        versionName = "2.6-OtoPro-SyncedLyrics"
+        versionCode = 9
+        versionName = "2.7-OtoPro-Wrapped"
     }
 
     buildTypes {
@@ -171,6 +194,6 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.media3:media3-exoplayer:1.2.1")
-    implementation("androidx.media3:media3-session:1.2.1")
+    implementation("[invalid URL]3:media3-session:1.2.1")
     implementation("io.coil-kt:coil-compose:2.5.0")
 }
