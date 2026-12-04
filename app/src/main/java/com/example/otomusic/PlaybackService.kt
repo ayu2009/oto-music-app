@@ -48,7 +48,7 @@ import androidx.media3.exoplayer.RenderersFactory
 import androidx.media3.exoplayer.audio.AudioRendererEventListener
 import androidx.media3.exoplayer.audio.MediaCodecAudioRenderer
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
-import [invalid URL]3.exoplayer.metadata.MetadataOutput
+import androidx.media3.exoplayer.metadata.MetadataOutput
 import androidx.media3.exoplayer.text.TextOutput
 import androidx.media3.exoplayer.video.VideoRendererEventListener
 import androidx.media3.session.CommandButton
@@ -79,7 +79,7 @@ class PlaybackService : MediaSessionService() {
     private val minuteHandler = Handler(Looper.getMainLooper())
     private val minuteTicker = object : Runnable {
         override fun run() {
-            if (::exoPlayer.isInitialized && [invalid URL]Playing) {
+            if (::exoPlayer.isInitialized && exoPlayer.isPlaying) {
                 WrappedTracker.addOneMinute(prefs)
                 minuteHandler.postDelayed(this, 60_000L)
             }
@@ -136,7 +136,7 @@ class PlaybackService : MediaSessionService() {
 
         val audioAttributes = AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
-            .setContentType([invalid URL]_CONTENT_TYPE_MUSIC)
+            .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
             .build()
 
         val audioOnlyRenderersFactory = RenderersFactory {
@@ -200,7 +200,7 @@ class PlaybackService : MediaSessionService() {
             override fun play() {
                 ensureMediaItemsLoaded()
                 if (playbackState == Player.STATE_IDLE) prepare()
-                [invalid URL]()
+                super.play()
             }
 
             override fun setPlayWhenReady(playWhenReady: Boolean) {
@@ -395,8 +395,8 @@ class PlaybackService : MediaSessionService() {
                 MediaStore.Audio.Media.DURATION,
                 MediaStore.Audio.Media.ALBUM_ID
             )
-            val selection = "${[invalid URL]_MUSIC} != 0"
-            val sortOrder = "${[invalid URL]_MODIFIED} DESC"
+            val selection = "${MediaStore.Audio.Media.IS_MUSIC} != 0"
+            val sortOrder = "${MediaStore.Audio.Media.DATE_MODIFIED} DESC"
 
             contentResolver.query(uri, projection, selection, null, sortOrder)?.use { cursor ->
                 val idCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
@@ -527,7 +527,7 @@ data class LrcLine(
 )
 
 fun parseLrcForSong(state: OtoUiState, song: Song): Pair<Long, List<LrcLine>> {
-    val rawText = state.customLyrics[[invalid URL]]?.takeIf { it.isNotBlank() } ?: run {
+    val rawText = state.customLyrics[song.id]?.takeIf { it.isNotBlank() } ?: run {
         if (song.path.isNotBlank()) {
             val base = song.path.substringBeforeLast('.')
             listOf(".lrc", ".txt").firstNotNullOfOrNull { ext ->
@@ -551,7 +551,7 @@ fun parseLrcForSong(state: OtoUiState, song: Song): Pair<Long, List<LrcLine>> {
 
         val offsetMatch = offsetRegex.find(trimmed)
         if (offsetMatch != null) {
-            tagOffsetMs = [invalid URL]Values[1].toLongOrNull() ?: 0L
+            tagOffsetMs = offsetMatch.groupValues[1].toLongOrNull() ?: 0L
             continue
         }
         if (metaRegex.matches(trimmed)) continue
@@ -593,11 +593,11 @@ fun NowPlayingArtworkOrLyricsSynced(state: OtoUiState, song: Song) {
             contentScale = ContentScale.Crop
         )
     } else {
-        val (tagOffsetMs, lrcLines) = remember([invalid URL], state.customLyrics[[invalid URL]]) {
+        val (tagOffsetMs, lrcLines) = remember(song.id, state.customLyrics[song.id]) {
             parseLrcForSong(state, song)
         }
-        var manualOffsetMs by remember([invalid URL]) {
-            mutableLongStateOf(state.prefs.getLong("lyric_offset_${[invalid URL]}", 0L))
+        var manualOffsetMs by remember(song.id) {
+            mutableLongStateOf(state.prefs.getLong("lyric_offset_${song.id}", 0L))
         }
 
         val currentPosMs = state.currentPosition.longValue
@@ -659,7 +659,7 @@ fun NowPlayingArtworkOrLyricsSynced(state: OtoUiState, song: Song) {
                                 color = state.cardColor,
                                 modifier = Modifier.clickable {
                                     manualOffsetMs -= 500L
-                                    state.prefs.edit().putLong("lyric_offset_${[invalid URL]}", manualOffsetMs).apply()
+                                    state.prefs.edit().putLong("lyric_offset_${song.id}", manualOffsetMs).apply()
                                 }
                             ) {
                                 Text(
@@ -671,13 +671,13 @@ fun NowPlayingArtworkOrLyricsSynced(state: OtoUiState, song: Song) {
                                 )
                             }
                             Text(
-                                text = String.format([invalid URL], "%+.1fs", manualOffsetMs / 1000f),
+                                text = String.format(Locale.US, "%+.1fs", manualOffsetMs / 1000f),
                                 color = state.accentColor.value,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier.clickable {
                                     manualOffsetMs = 0L
-                                    state.prefs.edit().putLong("lyric_offset_${[invalid URL]}", 0L).apply()
+                                    state.prefs.edit().putLong("lyric_offset_${song.id}", 0L).apply()
                                 }
                             )
                             Surface(
@@ -685,7 +685,7 @@ fun NowPlayingArtworkOrLyricsSynced(state: OtoUiState, song: Song) {
                                 color = state.cardColor,
                                 modifier = Modifier.clickable {
                                     manualOffsetMs += 500L
-                                    state.prefs.edit().putLong("lyric_offset_${[invalid URL]}", manualOffsetMs).apply()
+                                    state.prefs.edit().putLong("lyric_offset_${song.id}", manualOffsetMs).apply()
                                 }
                             ) {
                                 Text(
