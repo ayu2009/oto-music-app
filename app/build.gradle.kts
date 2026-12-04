@@ -1,6 +1,6 @@
 plugins {
     id("com.android.application")
-    id("[invalid URL]")
+    id("org.jetbrains.kotlin.android")
 }
 
 val vectorIcons = mapOf(
@@ -109,8 +109,8 @@ media3Aliases.forEach { (name, xml) ->
 val mainFile = file("src/main/java/com/example/otomusic/MainActivity.kt")
 if (mainFile.exists()) {
     var ma = mainFile.readText()
-        .replace("return [invalid URL] {", "[invalid URL] {")
-        .replace("return@derivedStateOf [invalid URL] {", "[invalid URL] {")
+        .replace("return map.map {", "map.map {")
+        .replace("return@derivedStateOf map.map {", "map.map {")
         .replace("delay(500L)", "delay(120L)")
         .replace(
             "val totalListeningMinutes = mutableIntStateOf(prefs.getInt(\"total_listening_min\", 325))",
@@ -134,7 +134,7 @@ if (mainFile.exists()) {
             )
             .replace(
                 "Triple(\"about\", \"About\", Icons.Outlined.Info) to null",
-                "Triple(\"wrapped\", \"Oto Wrapped\", Icons.Default.Star) to null,\n            Triple(\"about\", \"About\", Icons.Outlined.Info) to null"
+                "Triple(\"wrapped\", \"Oto Rewind\", Icons.Default.Star) to null,\n            Triple(\"about\", \"About\", Icons.Outlined.Info) to null"
             )
             .replace(
                 "if (state.enabledHomeRows.contains(\"Showcase\")) {",
@@ -161,8 +161,8 @@ android {
         applicationId = "com.example.otomusic"
         minSdk = 26
         targetSdk = 34
-        versionCode = 9
-        versionName = "2.7-OtoPro-Wrapped"
+        versionCode = 10
+        versionName = "2.8-OtoPro-Rewind"
     }
 
     buildTypes {
@@ -194,6 +194,6 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.media3:media3-exoplayer:1.2.1")
-    implementation("[invalid URL]3:media3-session:1.2.1")
+    implementation("androidx.media3:media3-session:1.2.1")
     implementation("io.coil-kt:coil-compose:2.5.0")
 }
