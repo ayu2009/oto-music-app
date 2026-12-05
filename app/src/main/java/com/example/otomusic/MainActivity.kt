@@ -252,7 +252,10 @@ class OtoUiState(val context: Context, val prefs: SharedPreferences) {
     // Equalizer State
     val eqEnabled = mutableStateOf(prefs.getBoolean("eq_enabled", false))
     val eqPreset = mutableStateOf(prefs.getString("eq_preset", "Normal") ?: "Normal")
-    val eqBands = mutableStateListOf(0f, 0f, 0f, 0f, 0f)
+    val eqBands = mutableStateListOf<Float>().apply {
+        val saved = prefs.getString("eq_bands_csv", "")?.split(",")?.mapNotNull { it.toFloatOrNull() }
+        if (saved != null && saved.size == 5) addAll(saved) else addAll(listOf(0f, 0f, 0f, 0f, 0f))
+    }
     val bassBoostStrength = mutableFloatStateOf(prefs.getFloat("bass_boost", 0f))
 
     // User Data: Favorites, History, Play Counts, Playlists, Custom Lyrics
@@ -363,7 +366,7 @@ class OtoUiState(val context: Context, val prefs: SharedPreferences) {
                     map.getOrPut(name) { mutableListOf() }.add(s)
                 }
             }
-            return map.map { (name, list) ->
+            map.map { (name, list) ->
                 val artistAlbums = list.groupBy { it.albumId }.map { (albId, albSongs) ->
                     val f = albSongs.first()
                     AlbumItem(albId, f.album, name, f.albumArtUri, albSongs, f.year)
@@ -634,14 +637,14 @@ class MainActivity : ComponentActivity() {
                     if (dur > 0) uiState.duration.longValue = dur
                     if (controller.isPlaying) {
                         playTicks++
-                        if (playTicks >= 120) { // Every 60 seconds (120 * 500ms)
+                        if (playTicks >= 20) { // refresh the UI from the service's counter (~10 s)
                             playTicks = 0
-                            uiState.totalListeningMinutes.intValue += 1
-                            uiState.savePrefInt("total_listening_min", uiState.totalListeningMinutes.intValue)
+                            uiState.totalListeningMinutes.intValue =
+                                WrappedTracker.ensureInitializedAndCheckReset(uiState.prefs)
                         }
                     }
                 }
-                delay(500L)
+                delay(if (controller != null && controller.isPlaying) 120L else 500L)
             }
         }
 
@@ -1123,6 +1126,7 @@ fun OtoMainRoot(
                         "folders" -> state.currentScreen.value = "folders"
                         "queue" -> state.currentScreen.value = "queue"
                         "scan" -> onRescanMedia()
+                        "duplicates" -> state.currentScreen.value = "duplicates"
                         "settings" -> state.currentScreen.value = "settings"
                         "about" -> state.currentScreen.value = "about"
                     }
@@ -1199,7 +1203,7 @@ fun OtoMainRoot(
                                 onOpenQueue = { state.currentScreen.value = "queue" }
                             )
                         } else {
-                            state.currentScreen.value = "main"
+                            LaunchedEffect(Unit) { state.currentScreen.value = "main" }
                         }
                     }
                     "folders" -> OtoFoldersScreen(
@@ -1215,6 +1219,8 @@ fun OtoMainRoot(
                         onRemoveFromQueue = onRemoveFromQueue
                     )
                     "settings" -> OtoSettingsMainScreen(state = state)
+                    "duplicates" -> OtoDuplicatesScreen(state = state)
+                    "equalizer" -> OtoEqualizerScreen(state = state, onApply = onApplyEqualizer)
                     "themes" -> OtoThemesAndColorsScreen(state = state)
                     "now_playing_settings" -> OtoNowPlayingSettingsScreen(state = state)
                     "customization_settings" -> OtoCustomizationSettingsScreen(state = state)
@@ -1403,6 +1409,7 @@ fun OtoDrawerSheet(
             Triple("folders", "Folders", Icons.Outlined.Folder) to state.folders.size.toString(),
             Triple("queue", "Playing queue", Icons.Default.QueueMusic) to state.queue.size.toString(),
             Triple("scan", "Scan media", Icons.Default.Refresh) to null,
+            Triple("duplicates", "Duplicate finder", Icons.Outlined.ContentCopy) to null,
             Triple("settings", "Settings", Icons.Outlined.Settings) to null,
             Triple("about", "About", Icons.Outlined.Info) to null
         )
