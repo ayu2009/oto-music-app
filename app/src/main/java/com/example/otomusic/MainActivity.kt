@@ -48,6 +48,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -233,6 +234,229 @@ class OtoUiState(val context: Context, val prefs: SharedPreferences) {
     // Playlists & Images Settings
     val lastAddedInterval = mutableStateOf(prefs.getString("last_added_interval", "Past three months") ?: "Past three months")
     val recentlyPlayedInterval = mutableStateOf(prefs.getString("recently_played_interval", "Past three months") ?: "Past three months")
+    val cacheImages = mutableStateOf(prefs.getBoolean("cache_images", true))
+    val useMediaStoreArtwork = mutableStateOf(prefs.getBoolean("mediastore_art", true))
+    val autoDownloadMetadata = mutableStateOf(prefs.getString("auto_dl_meta", "Never (Offline FOSS)") ?: "Never (Offline FOSS)")
+    val lockscreenAlbumArt = mutableStateOf(prefs.getBoolean("lockscreen_art", true))
+    val blurLockscreenArt = mutableStateOf(prefs.getBoolean("blur_lockscreen", false))
+
+    // Audio & Playback Settings
+    val fadePlayPauseMs = mutableIntStateOf(prefs.getInt("fade_play_pause_ms", 0))
+    val crossfadeSec = mutableIntStateOf(prefs.getInt("crossfade_sec", 0))
+    val gaplessPlayback = mutableStateOf(prefs.getBoolean("gapless_playback", true))
+    val keepShuffleMode = mutableStateOf(prefs.getBoolean("keep_shuffle", true))
+    val replayGainMode = mutableStateOf(prefs.getString("replay_gain", "None") ?: "None")
+    val lowerVolumeOnFocalLoss = mutableStateOf(prefs.getBoolean("lower_volume_on_focal_loss", true))
+    val autoPlayHeadset = mutableStateOf(prefs.getBoolean("auto_play_headset", false))
+
+    // Equalizer State
+    val eqEnabled = mutableStateOf(prefs.getBoolean("eq_enabled", false))
+    val eqPreset = mutableStateOf(prefs.getString("eq_preset", "Normal") ?: "Normal")
+    val eqBands = mutableStateListOf(0f, 0f, 0f, 0f, 0f)
+    val bassBoostStrength = mutableFloatStateOf(prefs.getFloat("bass_boost", 0f))
+
+    // User Data: Favorites, History, Play Counts, Playlists, Custom Lyrics
+    val favoriteIds = mutableStateListOf<Long>()
+    val historyIds = mutableStateListOf<Long>()
+    val playCounts = mutableStateMapOf<Long, Int>()
+    val playlists = mutableStateListOf<PlaylistItem>()
+    val customLyrics = mutableStateMapOf<Long, String>()
+    val totalListeningMinutes = mutableIntStateOf(prefs.getInt("total_listening_min", 325))
+    val totalSessions = mutableIntStateOf(prefs.getInt("total_sessions", 9))
+    val longestStreakDays = mutableIntStateOf(prefs.getInt("longest_streak", 4))
+
+    init {
+        prefs.getStringSet("favorites", emptySet())?.forEach { idStr ->
+            idStr.toLongOrNull()?.let { favoriteIds.add(it) }
+        }
+        prefs.getString("history_csv", "")?.split(",")?.mapNotNull { it.toLongOrNull() }?.forEach {
+            historyIds.add(it)
+        }
+        prefs.getStringSet("blacklist_folders", emptySet())?.forEach { blacklistedFolders.add(it) }
+        prefs.getStringSet("deleted_song_ids", emptySet())?.mapNotNull { it.toLongOrNull() }?.forEach { deletedSongIds.add(it) }
+        loadSavedPlaylists()
+        loadSavedPlayCounts()
+        loadSavedLyrics()
+    }
+
+    private val isLightTheme: Boolean
+        get() = appThemeMode.value == "Light"
+
+    val backgroundColor: Color
+        get() = when {
+            isLightTheme -> lerp(Color(0xFFF8F5FF), accentColor.value, 0.07f)
+            amoledDark.value -> Color.Black
+            else -> lerp(Color(0xFF141318), accentColor.value, 0.05f)
+        }
+
+    val surfaceColor: Color
+        get() = when {
+            isLightTheme -> lerp(Color(0xFFECE6F5), accentColor.value, 0.16f)
+            amoledDark.value -> lerp(Color(0xFF121215), accentColor.value, 0.07f)
+            else -> lerp(Color(0xFF211F26), accentColor.value, 0.09f)
+        }
+
+    val cardColor: Color
+        get() = when {
+            isLightTheme -> lerp(Color(0xFFE2D9F3), accentColor.value, 0.24f)
+            amoledDark.value -> lerp(Color(0xFF18171C), accentColor.value, 0.10f)
+            else -> lerp(Color(0xFF2B2930), accentColor.value, 0.13f)
+        }
+
+    val textPrimary: Color
+        get() = if (isLightTheme) Color(0xFF1C1B1F) else Color(0xFFF4EFF4)
+
+    val textSecondary: Color
+        get() = if (isLightTheme) Color(0xFF49454F) else Color(0xFF9E9AA6)
+
+    val visibleSongs: List<Song> by derivedStateOf {
+        allSongs.filter { song ->
+            val passBlacklist = !deletedSongIds.contains(song.id) && blacklistedFolders.none { song.folderPath.startsWith(it) }
+            val passDuration = song.duration >= (minDurationFilterSec.intValue * 1000L)
+            val q = searchQuery.value.trim()
+            val passSearch = q.isEmpty() ||
+                song.title.contains(q, ignoreCase = true) ||
+                song.artist.contains(q, ignoreCase = true) ||
+                song.album.contains(q, ignoreCase = true)
+            passBlacklist && passDuration && passSearch
+        }.let { list ->
+            when (songSortOrder.value) {
+                "NAME" -> list.sortedBy { it.title.lowercase(Locale.ROOT) }
+                "ARTIST" -> list.sortedBy { it.artist.lowercase(Locale.ROOT) }
+                "DURATION" -> list.sortedByDescending { it.duration }
+                "DATE_ADDED" -> list.sortedByDescending { it.dateAddedSec }
+                else -> list.sortedByDescending { it.dateModifiedSec }
+            }
+        }
+    }
+
+    val albums: List<AlbumItem> by derivedStateOf {
+        visibleSongs.groupBy { it.albumId to it.album }.map { (key, list) ->
+            val first = list.first()
+            AlbumItem(
+                id = key.first,
+                title = key.second,
+                artist = first.artist,
+                albumArtUri = first.albumArtUri,
+                songs = list.sortedBy { it.trackNumber },
+                year = first.year
+            )
+        }.let { list ->
+            when (albumSortOrder.value) {
+                "ARTIST" -> list.sortedBy { it.artist.lowercase(Locale.ROOT) }
+                "YEAR" -> list.sortedByDescending { it.year }
+                "SONG_COUNT" -> list.sortedByDescending { it.songs.size }
+                else -> list.sortedBy { it.title.lowercase(Locale.ROOT) }
+            }
+        }
+    }
+
+    val artists: List<ArtistItem> by derivedStateOf {
+            val map = mutableMapOf<String, MutableList<Song>>()
+            for (s in visibleSongs) {
+                val names = if (multiArtistSupport.value) {
+                    s.artist.split(",", "&", "/", ";").map { it.trim() }.filter { it.isNotEmpty() }
+                } else {
+                    listOf(s.artist)
+                }
+                for (name in names.ifEmpty { listOf("Unknown Artist") }) {
+                    map.getOrPut(name) { mutableListOf() }.add(s)
+                }
+            }
+            return map.map { (name, list) ->
+                val artistAlbums = list.groupBy { it.albumId }.map { (albId, albSongs) ->
+                    val f = albSongs.first()
+                    AlbumItem(albId, f.album, name, f.albumArtUri, albSongs, f.year)
+                }
+                ArtistItem(name, list, artistAlbums, list.firstOrNull()?.albumArtUri)
+            }.let { list ->
+                if (artistSortOrder.value == "SONG_COUNT") {
+                    list.sortedByDescending { it.songs.size }
+                } else {
+                    list.sortedBy { it.name.lowercase(Locale.ROOT) }
+                }
+            }
+    }
+
+    val folders: List<FolderItem> by derivedStateOf {
+        val grouped = visibleSongs.groupBy { it.folderPath }
+        val allPaths = grouped.keys
+        grouped.map { (path, list) ->
+            val name = path.substringAfterLast('/').ifEmpty { "Internal Storage" }
+            val prefix = "$path/"
+            val subFolders = allPaths.count { it != path && it.startsWith(prefix) }
+            FolderItem(name = name, path = path, songs = list, subFolderCount = subFolders)
+        }.sortedByDescending { it.songs.size }
+    }
+
+    fun deleteSongPermanently(song: Song) {
+        if (!deletedSongIds.contains(song.id)) {
+            deletedSongIds.add(song.id)
+        }
+        prefs.edit().putStringSet("deleted_song_ids", deletedSongIds.map { it.toString() }.toSet()).apply()
+        allSongs.removeAll { it.id == song.id }
+        queue.removeAll { it.id == song.id }
+        favoriteIds.remove(song.id)
+        historyIds.remove(song.id)
+        try {
+            context.contentResolver.delete(song.contentUri, null, null)
+        } catch (_: Throwable) {}
+        try {
+            if (song.path.isNotBlank()) java.io.File(song.path).delete()
+        } catch (_: Throwable) {}
+    }
+
+    fun toggleFavorite(song: Song) {
+        if (favoriteIds.contains(song.id)) {
+            favoriteIds.remove(song.id)
+        } else {
+            favoriteIds.add(song.id)
+        }
+        prefs.edit().putStringSet("favorites", favoriteIds.map { it.toString() }.toSet()).apply()
+    }
+
+    fun isFavorite(song: Song?): Boolean = song != null && favoriteIds.contains(song.id)
+
+    fun recordPlay(song: Song) {
+        historyIds.remove(song.id)
+        historyIds.add(0, song.id)
+        if (historyIds.size > 100) historyIds.removeAt(historyIds.lastIndex)
+        prefs.edit().putString("history_csv", historyIds.joinToString(",")).apply()
+
+        val newCount = (playCounts[song.id] ?: 0) + 1
+        playCounts[song.id] = newCount
+        savePlayCounts()
+    }
+
+    private fun savePlayCounts() {
+        val serialized = playCounts.entries.joinToString(";") { "${it.key}:${it.value}" }
+        prefs.edit().putString("play_counts", serialized).apply()
+    }
+
+    private fun loadSavedPlayCounts() {
+        prefs.getString("play_counts", "")?.split(";")?.forEach { pair ->
+            val parts = pair.split(":")
+            if (parts.size == 2) {
+                val id = parts[0].toLongOrNull()
+                val cnt = parts[1].toIntOrNull()
+                if (id != null && cnt != null) playCounts[id] = cnt
+            }
+        }
+    }
+
+    fun createPlaylist(name: String) {
+        if (name.isBlank()) return
+        val id = "pl_${System.currentTimeMillis()}"
+        playlists.add(PlaylistItem(id, name.trim(), emptyList()))
+        savePlaylists()
+    }
+
+    fun deletePlaylist(playlist: PlaylistItem) {
+        playlists.removeAll { it.id == playlist.id }
+        savePlaylists()
+    }
+
+    fun addSongToPlaylist(playleStateOf(prefs.getString("recently_played_interval", "Past three months") ?: "Past three months")
     val cacheImages = mutableStateOf(prefs.getBoolean("cache_images", true))
     val useMediaStoreArtwork = mutableStateOf(prefs.getBoolean("mediastore_art", true))
     val autoDownloadMetadata = mutableStateOf(prefs.getString("auto_dl_meta", "Never (Offline FOSS)") ?: "Never (Offline FOSS)")
