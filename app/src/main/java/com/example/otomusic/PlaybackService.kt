@@ -175,6 +175,7 @@ class PlaybackService : MediaSessionService() {
 
         exoPlayer.addListener(object : Player.Listener {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                OtoWidgetProvider.refreshFromPlayer(applicationContext, exoPlayer)
                 mediaItem?.mediaId?.let { id ->
                     prefs.edit()
                         .putString("last_played_song_id", id)
@@ -185,6 +186,7 @@ class PlaybackService : MediaSessionService() {
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
+                OtoWidgetProvider.refreshFromPlayer(applicationContext, exoPlayer)
                 minuteHandler.removeCallbacks(minuteTicker)
                 if (isPlaying) {
                     minuteHandler.postDelayed(minuteTicker, 60_000L)
