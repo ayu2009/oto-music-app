@@ -230,6 +230,7 @@ class OtoUiState(val context: Context, val prefs: SharedPreferences) {
     val minDurationFilterSec = mutableIntStateOf(prefs.getInt("min_duration_sec", 0))
     val blacklistedFolders = mutableStateListOf<String>()
     val deletedSongIds = mutableStateListOf<Long>()
+    val hiddenFromSongsFolders = mutableStateListOf<String>()
 
     // Playlists & Images Settings
     val lastAddedInterval = mutableStateOf(prefs.getString("last_added_interval", "Past three months") ?: "Past three months")
@@ -276,6 +277,7 @@ class OtoUiState(val context: Context, val prefs: SharedPreferences) {
             historyIds.add(it)
         }
         prefs.getStringSet("blacklist_folders", emptySet())?.forEach { blacklistedFolders.add(it) }
+        prefs.getStringSet("hide_from_songs_folders", emptySet())?.forEach { hiddenFromSongsFolders.add(it) }
         prefs.getStringSet("deleted_song_ids", emptySet())?.mapNotNull { it.toLongOrNull() }?.forEach { deletedSongIds.add(it) }
         loadSavedPlaylists()
         loadSavedPlayCounts()
@@ -331,6 +333,19 @@ class OtoUiState(val context: Context, val prefs: SharedPreferences) {
                 else -> list.sortedByDescending { it.dateModifiedSec }
             }
         }
+    }
+
+    // Songs shown in "All songs" / Home. Songs in folders hidden from All songs still
+    // appear in the Folders section and can be played from there.
+    val mainSongs: List<Song> by derivedStateOf {
+        visibleSongs.filter { song -> !hiddenFromSongsFolders.contains(song.folderPath) }
+    }
+
+    fun isFolderHiddenFromSongs(path: String): Boolean = hiddenFromSongsFolders.contains(path)
+
+    fun toggleFolderHiddenFromSongs(path: String) {
+        if (!hiddenFromSongsFolders.remove(path)) hiddenFromSongsFolders.add(path)
+        prefs.edit().putStringSet("hide_from_songs_folders", hiddenFromSongsFolders.toSet()).apply()
     }
 
     val albums: List<AlbumItem> by derivedStateOf {
@@ -1689,7 +1704,7 @@ fun OtoHomeTab(
     onPlaySong: (Song, List<Song>?) -> Unit,
     onShuffleAll: (List<Song>) -> Unit
 ) {
-    val songs = state.visibleSongs
+    val songs = state.mainSongs
     val albums = state.albums
     val artists = state.artists
 
@@ -2010,7 +2025,7 @@ fun OtoAlbumsTab(
                 Surface(
                     shape = RoundedCornerShape(18.dp),
                     color = state.surfaceColor,
-                    modifier = Modifier.clickable { onShuffleAll(state.visibleSongs) }
+                    modifier = Modifier.clickable { onShuffleAll(state.mainSongs) }
                 ) {
                     Icon(
                         Icons.Default.Shuffle,
@@ -2093,7 +2108,7 @@ fun OtoSongsTab(
     onPlaySong: (Song, List<Song>?) -> Unit,
     onShuffleAll: (List<Song>) -> Unit
 ) {
-    val songs = state.visibleSongs
+    val songs = state.mainSongs
     var showSortMenu by remember { mutableStateOf(false) }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -2501,14 +2516,37 @@ fun OtoFoldersScreen(
                             } else {
                                 "${folder.songs.size} Songs"
                             }
-                            Text(subText, color = state.textSecondary, fontSize = 12.sp)
+                            val hiddenTag = if (state.isFolderHiddenFromSongs(folder.path)) " • Hidden from All songs" else ""
+                            Text(subText + hiddenTag, color = state.textSecondary, fontSize = 12.sp)
                         }
-                        IconButton(onClick = {
-                            if (folder.songs.isNotEmpty()) {
-                                onPlaySong(folder.songs.first(), folder.songs)
+                        var folderMenuOpen by remember { mutableStateOf(false) }
+                        Box {
+                            IconButton(onClick = { folderMenuOpen = true }) {
+                                Icon(Icons.Default.MoreVert, contentDescription = "Folder Actions", tint = state.textSecondary)
                             }
-                        }) {
-                            Icon(Icons.Default.MoreVert, contentDescription = "Folder Actions", tint = state.textSecondary)
+                            DropdownMenu(expanded = folderMenuOpen, onDismissRequest = { folderMenuOpen = false }) {
+                                DropdownMenuItem(
+                                    text = { Text("Play folder") },
+                                    onClick = {
+                                        folderMenuOpen = false
+                                        if (folder.songs.isNotEmpty()) {
+                                            onPlaySong(folder.songs.first(), folder.songs)
+                                        }
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            if (state.isFolderHiddenFromSongs(folder.path)) "Show in All songs"
+                                            else "Hide from All songs"
+                                        )
+                                    },
+                                    onClick = {
+                                        folderMenuOpen = false
+                                        state.toggleFolderHiddenFromSongs(folder.path)
+                                    }
+                                )
+                            }
                         }
                     }
                 }
